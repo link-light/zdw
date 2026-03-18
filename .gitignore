@@ -1,0 +1,33 @@
+# 依赖目录
+node_modules/
+python311/
+nodejs/
+venv/
+__pycache__/
+*.pyc
+
+# 缓存文件
+*.zip
+*.tar.gz
+.cache/
+*.log
+
+# 模型文件（太大）
+ml-service/models/*.pkl
+ml-service/models/*.h5
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.tmp
+*.temp
+deploy/
+部署包/

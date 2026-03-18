@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: sewage-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: sewage_analysis
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/init.sql
+      - mysql-data:/var/lib/mysql
+    networks:
+      - sewage-network
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: sewage-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - sewage-network
+
+  # ML 服务
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    container_name: sewage-ml
+    ports:
+      - "5001:5001"
+    environment:
+      - FLASK_ENV=production
+    networks:
+      - sewage-network
+
+  # Java 后端
+  backend:
+    build:
+      context: ./backend-java
+      dockerfile: Dockerfile
+    container_name: sewage-backend
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/sewage_analysis
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=root
+      - ML_SERVICE_URL=http://ml-service:5001
+    depends_on:
+      - mysql
+      - redis
+      - ml-service
+    networks:
+      - sewage-network
+
+  # Vue 前端
+  frontend:
+    build:
+      context: ./frontend-vue
+      dockerfile: Dockerfile
+    container_name: sewage-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - sewage-network
+
+volumes:
+  mysql-data:
+
+networks:
+  sewage-network:
+    driver: bridge

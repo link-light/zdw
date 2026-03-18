@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>污水管网入流入渗智能分析平台</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 引入 ECharts CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <!-- 引入 Leaflet CDN -->
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, "Noto Sans", "PingFang SC", "Microsoft Yahei",
+          sans-serif;
+        background: #f4f6f8;
+        color: #1f2933;
+      }
+
+      header {
+        background: linear-gradient(90deg, #2563eb, #1d4ed8);
+        color: #fff;
+        padding: 12px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+      }
+
+      header h1 {
+        font-size: 20px;
+        font-weight: 600;
+      }
+
+      nav a {
+        color: #dbeafe;
+        margin-left: 16px;
+        text-decoration: none;
+        font-size: 14px;
+      }
+
+      nav a:hover {
+        color: #ffffff;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 2fr 1.5fr;
+        gap: 16px;
+        padding: 16px 24px;
+        height: calc(100vh - 60px);
+      }
+
+      .card {
+        background: #ffffff;
+        border-radius: 10px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+
+      .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+
+      .card-header h2 {
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .card-body {
+        flex: 1;
+        min-height: 0;
+      }
+
+      #map {
+        width: 100%;
+        height: 100%;
+        border-radius: 8px;
+      }
+
+      #chart-timeseries,
+      #chart-predict {
+        width: 100%;
+        height: calc(50% - 6px);
+      }
+
+      #chart-predict {
+        margin-top: 12px;
+      }
+
+      .sensor-info {
+        font-size: 13px;
+        margin-top: 4px;
+        color: #4b5563;
+      }
+
+      .predict-form {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+        font-size: 13px;
+      }
+
+      .predict-form input {
+        width: 80px;
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid #d1d5db;
+      }
+
+      .predict-form button {
+        padding: 3px 10px;
+        border-radius: 4px;
+        border: none;
+        background-color: #2563eb;
+        color: white;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .predict-form button:disabled {
+        background-color: #9ca3af;
+        cursor: not-allowed;
+      }
+    </style>
+  </head>
+
+  <body>
+    <header>
+      <h1>污水管网入流入渗智能分析平台</h1>
+      <nav>
+        <a href="#">首页</a>
+        <a href="#">地图</a>
+        <a href="#">数据查询</a>
+        <a href="#">入流入渗分析</a>
+        <a href="#">预测</a>
+        <a href="#">系统管理</a>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <section class="card">
+        <div class="card-header">
+          <h2>传感器地图</h2>
+        </div>
+        <div class="card-body">
+          <div id="map"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>时序数据 & 入流入渗预测</h2>
+        </div>
+        <div class="card-body">
+          <div class="sensor-info" id="sensor-info">
+            当前传感器：<span id="sensor-id">S001</span>
+          </div>
+          <div id="chart-timeseries"></div>
+
+          <div class="predict-form">
+            <span>预测入流入渗（简化）：</span>
+            <label>
+              降雨量(mm)：
+              <input type="number" id="rainfall-input" value="10" />
+            </label>
+            <button id="btn-predict">预测</button>
+            <span id="predict-result"></span>
+          </div>
+
+          <div id="chart-predict"></div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const API_BASE =
+        window.location.protocol === "file:"
+          ? "http://127.0.0.1:5000/api"
+          : `${window.location.origin}/api`;
+
+      async function fetchJSON(url, options = {}) {
+        const resp = await fetch(url, {
+          ...options,
+          headers: {
+            "Content-Type": "application/json",
+            ...(options.headers || {}),
+          },
+        });
+        return await resp.json();
+      }
+
+      let map;
+      let timeseriesChart;
+      let predictChart;
+
+      async function initMap() {
+        map = L.map("map").setView([31.2304, 121.4737], 12);
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "© OpenStreetMap",
+        }).addTo(map);
+
+        let sensors = [];
+        try {
+          sensors = await fetchJSON(`${API_BASE}/sensors`);
+        } catch (e) {
+          console.warn("获取传感器列表失败，使用本地假数据。", e);
+          sensors = [
+            {
+              id: "S001",
+              name: "井点1",
+              lat: 31.2304,
+              lng: 121.4737,
+              status: "normal",
+            },
+            {
+              id: "S002",
+              name: "井点2",
+              lat: 31.235,
+              lng: 121.48,
+              status: "warning",
+            },
+          ];
+        }
+
+        sensors.forEach((s) => {
+          const marker = L.marker([s.lat, s.lng]).addTo(map);
+          marker.bindPopup(
+            `<b>${s.name}</b><br/>ID: ${s.id}<br/>状态: ${s.status || "未知"}`
+          );
+          marker.on("click", () => {
+            document.getElementById("sensor-id").innerText = s.id;
+            loadTimeseries(s.id);
+          });
+        });
+
+        if (sensors.length > 0) {
+          loadTimeseries(sensors[0].id);
+        }
+      }
+
+      function initCharts() {
+        timeseriesChart = echarts.init(
+          document.getElementById("chart-timeseries")
+        );
+        predictChart = echarts.init(
+          document.getElementById("chart-predict")
+        );
+
+        timeseriesChart.setOption({
+          title: { text: "液位 / 流量时序", left: "center", top: 4 },
+          tooltip: { trigger: "axis" },
+          legend: { top: 26 },
+          grid: { left: 40, right: 20, top: 60, bottom: 30 },
+          xAxis: { type: "category", data: [] },
+          yAxis: [
+            { type: "value", name: "液位(m)" },
+            { type: "value", name: "流量(L/s)" },
+          ],
+          series: [
+            { name: "液位", type: "line", data: [] },
+            { name: "流量", type: "line", yAxisIndex: 1, data: [] },
+          ],
+        });
+
+        predictChart.setOption({
+          title: { text: "入流入渗指数预测（示例）", left: "center", top: 4 },
+          tooltip: { trigger: "axis" },
+          xAxis: { type: "category", data: [] },
+          yAxis: { type: "value", name: "入流入渗指数" },
+          grid: { left: 40, right: 20, top: 50, bottom: 26 },
+          series: [
+            {
+              name: "预测值",
+              type: "bar",
+              data: [],
+              itemStyle: { color: "#3b82f6" },
+            },
+          ],
+        });
+      }
+
+      async function loadTimeseries(sensorId) {
+        try {
+          const data = await fetchJSON(
+            `${API_BASE}/timeseries?sensor_id=${encodeURIComponent(sensorId)}`
+          );
+          const points = data.points || [];
+          const x = points.map((p) => p.timestamp);
+          const level = points.map((p) => p.level);
+          const flow = points.map((p) => p.flow);
+
+          timeseriesChart.setOption({
+            xAxis: { data: x },
+            series: [{ data: level }, { data: flow }],
+          });
+        } catch (e) {
+          console.error("获取时序数据失败", e);
+        }
+      }
+
+      async function doPredict() {
+        const btn = document.getElementById("btn-predict");
+        const rainfallInput = document.getElementById("rainfall-input");
+        const resultSpan = document.getElementById("predict-result");
+        const rainfall = parseFloat(rainfallInput.value || "0");
+
+        btn.disabled = true;
+        resultSpan.textContent = "计算中...";
+        try {
+          const resp = await fetchJSON(`${API_BASE}/predict/infiltration`, {
+            method: "POST",
+            body: JSON.stringify({ rainfall }),
+          });
+          const value = resp.infiltration_index ?? 0;
+          resultSpan.textContent = `预测指数：${value.toFixed(2)}`;
+
+          const xData = ["当前情景"];
+          const yData = [value];
+          predictChart.setOption({
+            xAxis: { data: xData },
+            series: [{ data: yData }],
+          });
+        } catch (e) {
+          console.error("预测接口调用失败", e);
+          resultSpan.textContent = "预测失败（请确认后端已启动）";
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      window.addEventListener("load", () => {
+        initCharts();
+        initMap();
+        document
+          .getElementById("btn-predict")
+          .addEventListener("click", doPredict);
+      });
+    </script>
+  </body>
+</html>
+
+
